@@ -257,4 +257,4 @@ elif page == "About AI":
     )
 
 st.divider()
-st.caption("CineMatch AI | Artificial Intelligence Project | Python + Machine Learning")
+st.caption("Artificial Intelligence Project | Python + Machine Learning")
