@@ -1,9 +1,14 @@
 
-import streamlit as st
-import pandas as pd
+import json
 from pathlib import Path
+
+import pandas as pd
+import streamlit as st
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+
+
+# ---------------- PAGE CONFIG ----------------
 
 st.set_page_config(
     page_title="CineMatch AI",
@@ -11,43 +16,102 @@ st.set_page_config(
     layout="wide"
 )
 
-# Load movie dataset
+
+# ---------------- DATASET ----------------
+
 @st.cache_data
 def load_movies():
-    path = Path(__file__).parent / "data" / "movies.csv"
+
+    base = Path(__file__).parent
+    path = base / "data" / "movies_500.csv"
+
+    if not path.exists():
+        path = base / "data" / "movies.csv"
+
+    if not path.exists():
+        st.error("Movie dataset not found in the data folder.")
+        st.stop()
+
     df = pd.read_csv(path).fillna("")
 
+    required = ["title", "genres", "description", "keywords"]
+    for col in required:
+        if col not in df.columns:
+            df[col] = ""
+
+    if "poster_url" not in df.columns:
+        df["poster_url"] = ""
+
+    if "vote_average" not in df.columns:
+        df["vote_average"] = ""
+
+    def extract_names(value):
+        try:
+            data = json.loads(value) if isinstance(value, str) else value
+            if isinstance(data, list):
+                return " ".join(
+                    item.get("name", "")
+                    for item in data
+                    if isinstance(item, dict)
+                )
+        except (json.JSONDecodeError, TypeError):
+            pass
+        return str(value)
+
+    df["genres_display"] = df["genres"].apply(extract_names)
+    df["keywords_display"] = df["keywords"].apply(extract_names)
+
     df["features"] = (
-        df["genres"].astype(str) + " " +
+        df["genres_display"] + " " +
         df["description"].astype(str) + " " +
-        df["keywords"].astype(str)
+        df["keywords_display"]
     )
+
+    df = df.drop_duplicates(subset=["title"]).reset_index(drop=True)
+
     return df
 
-# Build AI recommendation model
+
+# ---------------- AI MODEL ----------------
+
 @st.cache_resource
 def build_model(features):
-    vectorizer = TfidfVectorizer(stop_words="english")
+
+    vectorizer = TfidfVectorizer(
+        stop_words="english",
+        max_features=5000
+    )
+
     matrix = vectorizer.fit_transform(features)
-    return cosine_similarity(matrix)
+
+    similarity = cosine_similarity(matrix)
+
+    return similarity
+
 
 movies = load_movies()
 similarity = build_model(movies["features"].tolist())
 
-# Professional CSS
+
+# ---------------- CUSTOM CSS ----------------
+
 st.markdown("""
 <style>
+
 .stApp {
     background: #0b1020;
-    color: #ffffff;
+    color: white;
 }
+
 header[data-testid="stHeader"] {
     background: transparent;
 }
+
 .block-container {
     padding-top: 2rem;
     max-width: 1250px;
 }
+
 .hero {
     background: linear-gradient(120deg,#251b46,#173c58,#102033);
     padding: 38px;
@@ -55,80 +119,123 @@ header[data-testid="stHeader"] {
     margin-bottom: 28px;
     border: 1px solid #34415c;
 }
+
 .hero h1 {
-    font-size: 42px;
+    font-size: 40px;
     color: white;
-    margin-bottom: 8px;
 }
+
 .hero p {
     color: #c6d0e2;
     font-size: 16px;
 }
+
 .movie-card {
     background: #171f33;
     border: 1px solid #303c55;
     border-radius: 15px;
-    padding: 20px;
-    margin-bottom: 15px;
-    min-height: 190px;
+    padding: 18px;
+    margin-bottom: 18px;
 }
+
 .movie-card h3 {
-    color: #ffffff;
+    color: white;
 }
+
 .movie-card p {
     color: #c4cde0;
 }
-.tag {
-    color: #b9a6ff;
-    background: #30294b;
-    padding: 5px 10px;
-    border-radius: 20px;
-    font-size: 12px;
-}
+
 div[data-testid="stMetric"] {
     background: #171f33;
     border: 1px solid #303c55;
     padding: 15px;
     border-radius: 12px;
 }
+
 .stButton button {
     border-radius: 10px;
     font-weight: bold;
 }
+
 </style>
 """, unsafe_allow_html=True)
 
-# Sidebar
-with st.sidebar:
-    st.title("🎬 CineMatch AI")
-    st.caption("Your AI-powered movie companion")
+
+# ---------------- MOVIE DISPLAY ----------------
+
+def show_movie(movie, score=None):
+
+    col1, col2 = st.columns([1, 3])
+
+    with col1:
+        if movie["poster_url"]:
+            st.image(movie["poster_url"], use_container_width=True)
+        else:
+            st.markdown("🎬 Poster unavailable")
+
+    with col2:
+        st.markdown(f"### {movie['title']}")
+
+        st.caption(movie["genres_display"] or "Genre unavailable")
+
+        rating = movie["vote_average"]
+        if rating != "":
+            try:
+                st.write(f"⭐ Rating: {float(rating):.1f}/10")
+            except (ValueError, TypeError):
+                pass
+
+        if score is not None:
+            st.write(f"🤖 AI Similarity: {score * 100:.1f}%")
+
+        description = str(movie["description"])
+        st.write(
+            description[:350] + "..."
+            if len(description) > 350 else description
+        )
+
     st.divider()
 
-    st.subheader("Navigation")
+
+# ---------------- SIDEBAR ----------------
+
+with st.sidebar:
+
+    st.title("🎬 CineMatch AI")
+    st.caption("Your AI-powered movie companion")
+
+    st.divider()
+
     page = st.radio(
-        "Choose section",
+        "Navigation",
         ["Home", "Explore Movies", "About AI"]
     )
 
     st.divider()
+
     st.caption("Powered by Python & Machine Learning")
 
-# Homepage
+
+# ---------------- HOME PAGE ----------------
+
 if page == "Home":
 
     st.markdown("""
     <div class="hero">
         <h1>Discover Your Next Favourite Movie 🍿</h1>
-        <p>Smart recommendations powered by Artificial Intelligence.</p>
+        <p>Smart movie recommendations powered by Artificial Intelligence.</p>
     </div>
     """, unsafe_allow_html=True)
 
     col1, col2, col3 = st.columns(3)
+
     col1.metric("Total Movies", len(movies))
     col2.metric("AI Technology", "TF-IDF")
-    col3.metric("Recommendation", "Content-Based")
+    col3.metric("Algorithm", "Cosine Similarity")
 
     st.divider()
+
     st.header("✨ Find Movies For You")
 
     selected = st.selectbox(
@@ -146,6 +253,7 @@ if page == "Home":
         idx = movies.index[movies["title"] == selected][0]
 
         scores = list(enumerate(similarity[idx]))
+
         scores = sorted(
             scores,
             key=lambda x: x[1],
@@ -153,31 +261,23 @@ if page == "Home":
         )
 
         results = [
-            (i, score) for i, score in scores if i != idx
+            (i, score)
+            for i, score in scores
+            if i != idx
         ][:count]
 
-        st.success(f"Because you liked {selected}!")
+        st.success(f"Recommendations based on: {selected}")
 
-        cols = st.columns(2)
+        for movie_idx, score in results:
+            show_movie(movies.iloc[movie_idx], score)
 
-        for n, (movie_idx, score) in enumerate(results):
 
-            movie = movies.iloc[movie_idx]
+# ---------------- EXPLORE PAGE ----------------
 
-            with cols[n % 2]:
-                st.markdown(f"""
-                <div class="movie-card">
-                    <h3>🎥 {movie['title']}</h3>
-                    <p><span class="tag">{movie['genres']}</span></p>
-                    <p>{movie['description']}</p>
-                    <p><b>AI Similarity:</b> {score * 100:.1f}%</p>
-                </div>
-                """, unsafe_allow_html=True)
-
-# Explore page
 elif page == "Explore Movies":
 
     st.title("🔎 Explore Movies")
+
     st.write("Search and discover movies from our collection.")
 
     search = st.text_input(
@@ -185,49 +285,55 @@ elif page == "Explore Movies":
         placeholder="Enter movie name..."
     )
 
-    genres = sorted(set(
-        g.strip()
-        for row in movies["genres"]
-        for g in row.split()
-    ))
+    all_genres = set()
 
-    genre = st.selectbox("Select genre", ["All"] + genres)
+    for row in movies["genres_display"]:
+        for g in row.split():
+            all_genres.add(g)
+
+    genres = sorted(all_genres)
+
+    genre = st.selectbox(
+        "Select genre",
+        ["All"] + genres
+    )
 
     filtered = movies.copy()
 
     if search:
         filtered = filtered[
             filtered["title"].str.contains(
-                search, case=False, na=False
+                search,
+                case=False,
+                na=False
             )
         ]
 
     if genre != "All":
         filtered = filtered[
-            filtered["genres"].str.contains(
-                genre, case=False, na=False
+            filtered["genres_display"].str.contains(
+                genre,
+                case=False,
+                na=False
             )
         ]
 
     st.write(f"Found {len(filtered)} movies")
 
     for _, movie in filtered.iterrows():
-        st.markdown(f"""
-        <div class="movie-card">
-            <h3>🎬 {movie['title']}</h3>
-            <p><span class="tag">{movie['genres']}</span></p>
-            <p>{movie['description']}</p>
-        </div>
-        """, unsafe_allow_html=True)
+        show_movie(movie)
 
-# About AI page
+
+# ---------------- ABOUT AI PAGE ----------------
+
 elif page == "About AI":
 
     st.title("🤖 About CineMatch AI")
 
     st.write("""
-    CineMatch AI is an Artificial Intelligence project
-    that recommends movies based on user preferences.
+    CineMatch AI is an Artificial Intelligence movie
+    recommendation system that suggests movies based
+    on their genres, descriptions and keywords.
     """)
 
     st.subheader("Machine Learning Techniques")
@@ -235,26 +341,43 @@ elif page == "About AI":
     st.markdown("""
     **1. Content-Based Filtering**
 
-    Recommends movies with similar features.
+    Recommends movies based on similar movie features.
 
-    **2. TF-IDF**
+    **2. TF-IDF (Term Frequency-Inverse Document Frequency)**
 
-    Converts movie descriptions and keywords into
-    numerical vectors.
+    Converts textual movie information into numerical vectors.
 
     **3. Cosine Similarity**
 
-    Calculates similarity between movie vectors.
+    Measures similarity between movie feature vectors.
 
     **4. Recommendation Engine**
 
-    Ranks movies and returns the most similar results.
+    Ranks movies according to their similarity scores.
+    """)
+
+    st.subheader("Technology Stack")
+
+    st.markdown("""
+    - Python
+    - Streamlit
+    - Pandas
+    - Scikit-learn
+    - TF-IDF Vectorization
+    - Cosine Similarity
+    - TMDB Movie Dataset
     """)
 
     st.info(
-        "This project currently uses a content-based "
-        "recommendation algorithm."
+        "CineMatch AI uses content-based filtering. "
+        "It does not currently use collaborative filtering."
     )
 
+
+# ---------------- FOOTER ----------------
+
 st.divider()
-st.caption("Artificial Intelligence Project | Python + Machine Learning")
+
+st.caption(
+    "CineMatch AI | Artificial Intelligence & Machine Learning Project"
+)

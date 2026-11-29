@@ -8,3 +8,8 @@ __pycache__/
 
 .venv312/
 app_backup.py
+
+data/tmdb_5000_movies.csv
+data/tmdb_5000_credits.csv
+.vscode/
+data/Untitled-2.txt
